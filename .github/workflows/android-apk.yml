@@ -1,0 +1,56 @@
+name: Garaje - APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Preparar app web para Android
+        run: |
+          mkdir -p apk-build/www
+          cp index.html manifest.webmanifest *.png apk-build/www/
+          cd apk-build
+          npm init -y
+          npm install --save-exact @capacitor/core@8.0.0 @capacitor/android@8.0.0 @capacitor/cli@8.0.0
+          npx cap init Garaje com.kelvin.garaje --web-dir www
+          npx cap add android
+          npx cap sync android
+          mkdir -p android/app/src/main/res/drawable-nodpi
+          cp www/garaje-512.png android/app/src/main/res/drawable-nodpi/garaje_icon.png
+          sed -i 's|@mipmap/ic_launcher_round|@drawable/garaje_icon|g; s|@mipmap/ic_launcher|@drawable/garaje_icon|g' android/app/src/main/AndroidManifest.xml
+      - name: Compilar y verificar APK instalable
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          cd apk-build/android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Garaje.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$GITHUB_WORKSPACE/Garaje.apk"
+      - name: Guardar APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Garaje-APK
+          path: Garaje.apk
+      - name: Publicar descarga APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "apk-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" Garaje.apk --target "$GITHUB_SHA" --title "Garaje APK - $GITHUB_RUN_NUMBER" --notes "APK de prueba instalable para Android. Compilado con Capacitor; conserva la aplicación web original." --latest
