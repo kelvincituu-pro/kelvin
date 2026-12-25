@@ -1,0 +1,78 @@
+name: logan. - IPA iPhone
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-ipa.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obtener codigo original de logan.
+        uses: actions/checkout@v4
+        with:
+          repository: erickfrankvimosortiz-star/logan
+          ref: 8c88c682bd6fdc3e97b64f21e118205f63729e4b
+          path: logan-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preparar logan. para iOS
+        run: |
+          xcodebuild -version
+          mkdir -p ipa-build/www
+          cp logan-source/{index.html,manifest.webmanifest,style.css,app.js,sw.js} ipa-build/www/
+          cp -R logan-source/assets ipa-build/www/
+          cd ipa-build
+          npm init -y
+          npm install --save-exact @capacitor/core@8.0.0 @capacitor/ios@8.0.0 @capacitor/cli@8.0.0
+          npx cap init 'logan.' com.kelvin.logan --web-dir www
+          npx cap add ios --packagemanager SPM
+          npx cap sync ios
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName logan.' ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string logan.' ios/App/App/Info.plist
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          iconset = pathlib.Path('ios/App/App/Assets.xcassets/AppIcon.appiconset')
+          config = json.loads((iconset / 'Contents.json').read_text())
+          for image in config['images']:
+              if 'filename' in image:
+                  size = round(float(image.get('size', '1024x1024').split('x')[0]) * float(image.get('scale', '1x').rstrip('x')))
+                  subprocess.run(['sips', '-z', str(size), str(size), 'www/assets/icon-512.png', '--out', str(iconset / image['filename'])], check=True)
+          PY
+      - name: Compilar para dispositivo iOS sin firma
+        run: |
+          cd ipa-build/ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/logan-derived" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
+          APP="$RUNNER_TEMP/logan-derived/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          file "$APP/$EXEC"
+          file "$APP/$EXEC" | grep arm64
+          for f in index.html style.css app.js sw.js manifest.webmanifest assets/icon-512.png; do
+            cmp "$APP/public/$f" "$GITHUB_WORKSPACE/logan-source/$f"
+          done
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Logan.ipa Payload
+          unzip -tq Logan.ipa
+          shasum -a 256 Logan.ipa
+      - name: Guardar IPA como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Logan-IPA
+          path: Logan.ipa
+      - name: Publicar IPA para descarga
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "logan-ipa-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" Logan.ipa --target "$GITHUB_SHA" --title 'logan. - IPA iPhone (sin firma)' --notes 'Aplicacion iOS arm64 de logan. original, con el icono de la L y punto naranja. IPA sin firma: requiere firmarlo con una cuenta Apple antes de instalarlo en un iPhone. Fuente: erickfrankvimosortiz-star/logan, revision 8c88c68.' --latest=false
