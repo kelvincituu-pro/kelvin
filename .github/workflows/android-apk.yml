@@ -1,4 +1,4 @@
-name: Garaje - APK Android
+name: logan. - APK Android
 
 on:
   workflow_dispatch:
@@ -16,6 +16,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obtener codigo original de logan.
+        uses: actions/checkout@v4
+        with:
+          repository: erickfrankvimosortiz-star/logan
+          ref: 8c88c682bd6fdc3e97b64f21e118205f63729e4b
+          path: logan-source
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -23,20 +32,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Preparar app web para Android
+      - name: Preparar logan. para Android
         run: |
           mkdir -p apk-build/www
-          cp index.html manifest.webmanifest *.png apk-build/www/
+          cp logan-source/{index.html,manifest.webmanifest,style.css,app.js,sw.js} apk-build/www/
+          cp -r logan-source/assets apk-build/www/
           cd apk-build
           npm init -y
           npm install --save-exact @capacitor/core@8.0.0 @capacitor/android@8.0.0 @capacitor/cli@8.0.0
-          npx cap init Garaje com.kelvin.garaje --web-dir www
+          npx cap init 'logan.' com.kelvin.logan --web-dir www
           npx cap add android
           npx cap sync android
           mkdir -p android/app/src/main/res/drawable-nodpi
-          cp www/garaje-512.png android/app/src/main/res/drawable-nodpi/garaje_icon.png
-          sed -i 's|@mipmap/ic_launcher_round|@drawable/garaje_icon|g; s|@mipmap/ic_launcher|@drawable/garaje_icon|g' android/app/src/main/AndroidManifest.xml
-      - name: Compilar y verificar APK instalable
+          cp www/assets/icon-512.png android/app/src/main/res/drawable-nodpi/logan_icon.png
+          sed -i 's|@mipmap/ic_launcher_round|@drawable/logan_icon|g; s|@mipmap/ic_launcher|@drawable/logan_icon|g' android/app/src/main/AndroidManifest.xml
+      - name: Compilar y comprobar el APK de logan.
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]; then
@@ -45,15 +55,20 @@ jobs:
           cd apk-build/android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Garaje.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$GITHUB_WORKSPACE/Garaje.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Logan.apk"
+          cd "$GITHUB_WORKSPACE"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify Logan.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging Logan.apk | grep -E '^(package:|application-label:|application:|sdkVersion:)'
+          for f in index.html style.css app.js sw.js manifest.webmanifest assets/icon-512.png; do
+            unzip -p Logan.apk "assets/public/$f" | cmp - "logan-source/$f"
+          done
       - name: Guardar APK como artefacto
         uses: actions/upload-artifact@v4
         with:
-          name: Garaje-APK
-          path: Garaje.apk
-      - name: Publicar descarga APK
+          name: Logan-APK
+          path: Logan.apk
+      - name: Publicar logan. para descarga
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "apk-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" Garaje.apk --target "$GITHUB_SHA" --title "Garaje APK - $GITHUB_RUN_NUMBER" --notes "APK de prueba instalable para Android. Compilado con Capacitor; conserva la aplicación web original." --latest
+          gh release create "logan-apk-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT" Logan.apk --target "$GITHUB_SHA" --title 'logan. - APK Android' --notes 'Versión original logan. de ahorro, con el icono de la L y el punto naranja. APK de prueba para instalación directa. Fuente: erickfrankvimosortiz-star/logan, revisión 8c88c68.' --latest
