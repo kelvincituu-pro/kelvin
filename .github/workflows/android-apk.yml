@@ -23,7 +23,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - name: Preparar app web para Android
         run: |
           mkdir -p apk-build/www
@@ -39,7 +38,10 @@ jobs:
           sed -i 's|@mipmap/ic_launcher_round|@drawable/garaje_icon|g; s|@mipmap/ic_launcher|@drawable/garaje_icon|g' android/app/src/main/AndroidManifest.xml
       - name: Compilar y verificar APK instalable
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0'
+          fi
           cd apk-build/android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
